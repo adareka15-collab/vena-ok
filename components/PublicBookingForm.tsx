@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef } from 'react';
 import { Client, Project, Package, AddOn, Transaction, Profile, Card, FinancialPocket, ClientStatus, PaymentStatus, TransactionType, PromoCode, Lead, LeadStatus, ContactChannel, ClientType } from '../types';
 import Modal from './Modal';
 import { MessageSquareIcon } from '../constants';
+import { submitBookingForm, dbOperations } from '../lib/api';
 
 interface PublicBookingFormProps {
     setClients: React.Dispatch<React.SetStateAction<Client[]>>;
@@ -90,6 +91,26 @@ const PublicBookingForm: React.FC<PublicBookingFormProps> = ({
     const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
     const [isContractModalOpen, setIsContractModalOpen] = useState(false);
     const formRef = useRef<HTMLDivElement>(null);
+    const [availablePackages, setAvailablePackages] = useState<Package[]>([]);
+    const [availableAddOns, setAvailableAddOns] = useState<AddOn[]>([]);
+    const [availablePromoCodes, setAvailablePromoCodes] = useState<PromoCode[]>([]);
+
+    // Load packages and add-ons from Supabase on component mount
+    React.useEffect(() => {
+        const loadData = async () => {
+            try {
+                const { packages: dbPackages, addOns: dbAddOns } = await dbOperations.getPackagesAndAddOns();
+                setAvailablePackages(dbPackages);
+                setAvailableAddOns(dbAddOns);
+            } catch (error) {
+                console.error('Error loading packages and add-ons:', error);
+                // Fallback to props data
+                setAvailablePackages(packages);
+                setAvailableAddOns(addOns);
+            }
+        };
+        loadData();
+    }, [packages, addOns]);
 
     const handlePackageSelect = (packageId: string) => {
         setFormData(prev => ({ ...prev, packageId }));
@@ -113,9 +134,9 @@ const PublicBookingForm: React.FC<PublicBookingFormProps> = ({
 
 
     const { totalBeforeDiscount, discountAmount, totalProject, discountText } = useMemo(() => {
-        const selectedPackage = packages.find(p => p.id === formData.packageId);
+        const selectedPackage = availablePackages.find(p => p.id === formData.packageId);
         const packagePrice = selectedPackage?.price || 0;
-        const addOnsPrice = addOns
+        const addOnsPrice = availableAddOns
             .filter(addon => formData.selectedAddOnIds.includes(addon.id))
             .reduce((sum, addon) => sum + addon.price, 0);
         
@@ -151,7 +172,7 @@ const PublicBookingForm: React.FC<PublicBookingFormProps> = ({
         
         const totalProject = totalBeforeDiscount - discountAmount;
         return { totalBeforeDiscount, discountAmount, totalProject, discountText };
-    }, [formData.packageId, formData.selectedAddOnIds, formData.promoCode, packages, addOns, promoCodes]);
+    }, [formData.packageId, formData.selectedAddOnIds, formData.promoCode, availablePackages, availableAddOns, promoCodes]);
 
     const handleFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
         const { name, value, type } = e.target;
@@ -179,27 +200,7 @@ const PublicBookingForm: React.FC<PublicBookingFormProps> = ({
         e.preventDefault();
         setIsSubmitting(true);
         
-        const dpAmount = Number(formData.dp) || 0;
-        const selectedPackage = packages.find(p => p.id === formData.packageId);
-        if (!selectedPackage) {
-            alert('Silakan pilih paket.');
-            setIsSubmitting(false);
-            return;
-        }
-
-        const destinationCard = cards.find(c => c.id !== 'CARD_CASH') || cards[0];
-        if (!destinationCard) {
-            alert('Sistem pembayaran tidak dikonfigurasi. Hubungi vendor.');
-            setIsSubmitting(false);
-            return;
-        }
-        
-        let promoCodeAppliedId: string | undefined;
-        if (discountAmount > 0 && formData.promoCode) {
-            const promoCode = promoCodes.find(p => p.code === formData.promoCode.toUpperCase().trim());
-            if (promoCode) promoCodeAppliedId = promoCode.id;
-        }
-
+        // Handle file upload
         let dpProofUrl = '';
         if (paymentProof) {
             try {
@@ -217,72 +218,33 @@ const PublicBookingForm: React.FC<PublicBookingFormProps> = ({
             }
         }
 
-        const selectedAddOns = addOns.filter(addon => formData.selectedAddOnIds.includes(addon.id));
-        const remainingPayment = totalProject - dpAmount;
-
-        const newClientId = `CLI${Date.now()}`;
-        const newClient: Client = {
-            id: newClientId, name: formData.clientName, email: formData.email, phone: formData.phone, instagram: formData.instagram,
-            since: new Date().toISOString().split('T')[0], status: ClientStatus.ACTIVE, 
-            clientType: ClientType.DIRECT,
-            lastContact: new Date().toISOString(),
-            portalAccessId: crypto.randomUUID(),
-        };
-
-        const newProject: Project = {
-            id: `PRJ${Date.now()}`,
-            projectName: `Acara ${formData.clientName}`,
-            clientName: newClient.name,
-            clientId: newClient.id,
+        // Prepare data for API
+        const bookingData = {
+            clientName: formData.clientName,
+            email: formData.email,
+            phone: formData.phone,
+            instagram: formData.instagram,
             projectType: formData.projectType,
-            packageName: selectedPackage.name,
-            packageId: selectedPackage.id,
-            addOns: selectedAddOns,
-            date: formData.date,
             location: formData.location,
-            progress: 0,
-            status: 'Dikonfirmasi',
-            totalCost: totalProject,
-            amountPaid: dpAmount,
-            paymentStatus: dpAmount > 0 ? (remainingPayment <= 0 ? PaymentStatus.LUNAS : PaymentStatus.DP_TERBAYAR) : PaymentStatus.BELUM_BAYAR,
-            team: [],
-            notes: `Referensi Pembayaran DP: ${formData.dpPaymentRef}`,
-            promoCodeId: promoCodeAppliedId,
-            discountAmount: discountAmount > 0 ? discountAmount : undefined,
-            dpProofUrl: dpProofUrl || undefined,
-        };
-        
-        const newLead: Lead = {
-            id: `LEAD-FORM-${Date.now()}`,
-            name: newClient.name,
-            contactChannel: ContactChannel.WEBSITE,
-            location: newProject.location,
-            status: LeadStatus.CONVERTED,
-            date: new Date().toISOString().split('T')[0],
-            notes: `Dikonversi secara otomatis dari formulir pemesanan publik. Proyek: ${newProject.projectName}. Klien ID: ${newClient.id}`
+            date: formData.date,
+            packageId: formData.packageId,
+            selectedAddOnIds: formData.selectedAddOnIds,
+            promoCode: formData.promoCode,
+            dp: Number(formData.dp) || 0,
+            dpPaymentRef: formData.dpPaymentRef,
+            dpProofUrl: dpProofUrl,
         };
 
-        setClients(prev => [newClient, ...prev]);
-        setProjects(prev => [newProject, ...prev]);
-        setLeads(prev => [newLead, ...prev]);
-
-        if (promoCodeAppliedId) {
-            setPromoCodes(prev => prev.map(p => p.id === promoCodeAppliedId ? { ...p, usageCount: p.usageCount + 1 } : p));
-        }
-
-        if (dpAmount > 0) {
-            const newTransaction: Transaction = {
-                id: `TRN-DP-${newProject.id}`, date: new Date().toISOString().split('T')[0], description: `DP Proyek ${newProject.projectName}`,
-                amount: dpAmount, type: TransactionType.INCOME, projectId: newProject.id, category: 'DP Proyek',
-                method: 'Transfer Bank', cardId: destinationCard.id,
-            };
-            setTransactions(prev => [...prev, newTransaction].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
-            setCards(prev => prev.map(c => c.id === destinationCard.id ? { ...c, balance: c.balance + dpAmount } : c));
+        try {
+            const result = await submitBookingForm(bookingData);
+            setIsSubmitted(true);
+            showNotification('Pemesanan berhasil dikirim!');
+        } catch (error) {
+            console.error('Error submitting booking:', error);
+            showNotification('Gagal mengirim pemesanan. Silakan coba lagi.');
         }
 
         setIsSubmitting(false);
-        setIsSubmitted(true);
-        showNotification('Pemesanan baru dari klien diterima!');
     };
     
     const renderSampleContract = () => {
@@ -406,7 +368,7 @@ const PublicBookingForm: React.FC<PublicBookingFormProps> = ({
                     </div>
                     
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-                        {packages.map(pkg => (
+                        {availablePackages.map(pkg => (
                             <PackageCard key={pkg.id} pkg={pkg} onSelect={() => handlePackageSelect(pkg.id)} />
                         ))}
                     </div>
@@ -436,7 +398,8 @@ const PublicBookingForm: React.FC<PublicBookingFormProps> = ({
                                  <div className="space-y-4">
                                     <h4 className="text-base font-semibold text-gradient border-b border-brand-border pb-2">Detail Paket & Pembayaran</h4>
                                     <div className="input-group"><select id="packageId" name="packageId" value={formData.packageId} onChange={handleFormChange} className="input-field" required><option value="">Pilih paket...</option>{packages.map(p => <option key={p.id} value={p.id}>{p.name} - {formatCurrency(p.price)}</option>)}</select><label htmlFor="packageId" className="input-label">Paket</label></div>
-                                    <div className="input-group"><label className="input-label !static !-top-4 !text-brand-accent">Add-On Lainnya (Opsional)</label><div className="p-3 border border-brand-border bg-brand-bg rounded-lg max-h-32 overflow-y-auto space-y-2 mt-2">{addOns.map(addon => (<label key={addon.id} className="flex items-center justify-between p-2 rounded-md hover:bg-brand-input cursor-pointer"><span className="text-sm text-brand-text-primary">{addon.name}</span><div className="flex items-center gap-4"><span className="text-sm text-brand-text-secondary">{formatCurrency(addon.price)}</span><input type="checkbox" id={addon.id} name="addOns" checked={formData.selectedAddOnIds.includes(addon.id)} onChange={handleFormChange} /></div></label>))}</div></div>
+                                    <div className="input-group"><select id="packageId" name="packageId" value={formData.packageId} onChange={handleFormChange} className="input-field" required><option value="">Pilih paket...</option>{availablePackages.map(p => <option key={p.id} value={p.id}>{p.name} - {formatCurrency(p.price)}</option>)}</select><label htmlFor="packageId" className="input-label">Paket</label></div>
+                                    <div className="input-group"><label className="input-label !static !-top-4 !text-brand-accent">Add-On Lainnya (Opsional)</label><div className="p-3 border border-brand-border bg-brand-bg rounded-lg max-h-32 overflow-y-auto space-y-2 mt-2">{availableAddOns.map(addon => (<label key={addon.id} className="flex items-center justify-between p-2 rounded-md hover:bg-brand-input cursor-pointer"><span className="text-sm text-brand-text-primary">{addon.name}</span><div className="flex items-center gap-4"><span className="text-sm text-brand-text-secondary">{formatCurrency(addon.price)}</span><input type="checkbox" id={addon.id} name="addOns" checked={formData.selectedAddOnIds.includes(addon.id)} onChange={handleFormChange} /></div></label>))}</div></div>
                                     
                                     <div className="input-group">
                                         <input type="text" id="promoCode" name="promoCode" value={formData.promoCode} onChange={handleFormChange} className="input-field" placeholder=" " />

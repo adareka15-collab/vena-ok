@@ -4,6 +4,7 @@ import Modal from './Modal';
 import { CalendarIcon, CreditCardIcon, MessageSquareIcon, ClockIcon, UsersIcon, FileTextIcon, MapPinIcon, HomeIcon, FolderKanbanIcon, StarIcon, DollarSignIcon, AlertCircleIcon, BookOpenIcon, PrinterIcon, CheckSquareIcon, Share2Icon } from '../constants';
 import StatCard from './StatCard';
 import SignaturePad from './SignaturePad';
+import { getFreelancerPortalData, freelancerPortalAction } from '../lib/api';
 
 const formatCurrency = (amount: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(amount);
 const formatDate = (dateString: string) => new Date(dateString).toLocaleDateString('id-ID', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -26,16 +27,64 @@ const FreelancerPortal: React.FC<FreelancerPortalProps> = ({ accessId, teamMembe
     const [activeTab, setActiveTab] = useState('dashboard');
     const [selectedProject, setSelectedProject] = useState<Project | null>(null);
     const [slipToView, setSlipToView] = useState<TeamPaymentRecord | null>(null);
+    const [portalData, setPortalData] = useState<{
+        freelancer: TeamMember | null;
+        projects: Project[];
+        teamProjectPayments: TeamProjectPayment[];
+        teamPaymentRecords: TeamPaymentRecord[];
+        sops: SOP[];
+    }>({ freelancer: null, projects: [], teamProjectPayments: [], teamPaymentRecords: [], sops: [] });
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
 
-    const freelancer = useMemo(() => teamMembers.find(m => m.portalAccessId === accessId), [teamMembers, accessId]);
-    const assignedProjects = useMemo(() => projects.filter(p => p.team.some(t => t.memberId === freelancer?.id)).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()), [projects, freelancer]);
+    // Load portal data from API
+    useEffect(() => {
+        const loadPortalData = async () => {
+            try {
+                setLoading(true);
+                const result = await getFreelancerPortalData(accessId);
+                setPortalData(result.data);
+            } catch (err) {
+                console.error('Error loading portal data:', err);
+                setError('Gagal memuat data portal');
+                // Fallback to props data
+                const freelancer = teamMembers.find(m => m.portalAccessId === accessId);
+                const assignedProjects = projects.filter(p => p.team.some(t => t.memberId === freelancer?.id));
+                const freelancerPayments = teamProjectPayments.filter(p => p.teamMemberId === freelancer?.id);
+                const freelancerRecords = teamPaymentRecords.filter(r => r.teamMemberId === freelancer?.id);
+                setPortalData({ 
+                    freelancer: freelancer || null, 
+                    projects: assignedProjects, 
+                    teamProjectPayments: freelancerPayments,
+                    teamPaymentRecords: freelancerRecords,
+                    sops: sops
+                });
+            } finally {
+                setLoading(false);
+            }
+        };
+        loadPortalData();
+    }, [accessId, teamMembers, projects, teamProjectPayments, teamPaymentRecords, sops]);
+
+    const freelancer = portalData.freelancer;
+    const assignedProjects = portalData.projects;
     
-    if (!freelancer) {
+    if (loading) {
+        return (
+            <div className="flex items-center justify-center min-h-screen bg-brand-bg p-4">
+                <div className="w-full max-w-lg p-8 text-center bg-brand-surface rounded-2xl shadow-lg">
+                    <p className="text-brand-text-primary">Memuat data portal...</p>
+                </div>
+            </div>
+        );
+    }
+
+    if (error || !freelancer) {
         return (
             <div className="flex items-center justify-center min-h-screen bg-brand-bg p-4">
                 <div className="w-full max-w-lg p-8 text-center bg-brand-surface rounded-2xl shadow-lg">
                     <h1 className="text-2xl font-bold text-brand-danger">Portal Tidak Ditemukan</h1>
-                    <p className="mt-4 text-brand-text-primary">Tautan yang Anda gunakan tidak valid. Silakan hubungi admin.</p>
+                    <p className="mt-4 text-brand-text-primary">{error || 'Tautan yang Anda gunakan tidak valid. Silakan hubungi admin.'}</p>
                 </div>
             </div>
         );
@@ -125,7 +174,15 @@ const FreelancerPortal: React.FC<FreelancerPortalProps> = ({ accessId, teamMembe
                 <div className="border-b border-brand-border mb-6 widget-animate" style={{ animationDelay: '100ms' }}><nav className="-mb-px flex space-x-6 overflow-x-auto">{tabs.map(tab => (<button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`shrink-0 inline-flex items-center gap-2 py-3 px-1 border-b-2 font-medium text-sm ${activeTab === tab.id ? 'border-brand-accent text-brand-accent' : 'border-transparent text-brand-text-secondary hover:text-brand-text-light'}`}><tab.icon className="w-5 h-5"/> {tab.label}</button>))}</nav></div>
                 <main>{renderTabContent()}</main>
                 <Modal isOpen={!!selectedProject} onClose={() => setSelectedProject(null)} title={`Detail Proyek: ${selectedProject?.projectName}`} size="3xl">
-                    {selectedProject && <ProjectDetailModal project={selectedProject} freelancer={freelancer} onUpdateRevision={onUpdateRevision} showNotification={showNotification} onClose={() => setSelectedProject(null)} />}
+                    {selectedProject && <ProjectDetailModal project={selectedProject} freelancer={freelancer} onUpdateRevision={async (projectId, revisionId, updatedData) => {
+                        try {
+                            await freelancerPortalAction(accessId, 'update_revision', { projectId, revisionId, updatedData });
+                            onUpdateRevision(projectId, revisionId, updatedData);
+                        } catch (error) {
+                            console.error('Error updating revision:', error);
+                            showNotification('Gagal memperbarui revisi. Silakan coba lagi.');
+                        }
+                    }} showNotification={showNotification} onClose={() => setSelectedProject(null)} />}
                 </Modal>
                 <Modal isOpen={!!slipToView} onClose={() => setSlipToView(null)} title={`Slip Pembayaran: ${slipToView?.recordNumber}`} size="3xl">
                     {slipToView && <div className="printable-area">{renderPaymentSlipBody(slipToView)}</div>}
@@ -145,8 +202,8 @@ const FreelancerPortal: React.FC<FreelancerPortalProps> = ({ accessId, teamMembe
 
 const DashboardTab: React.FC<{freelancer: TeamMember, projects: Project[], teamProjectPayments: TeamProjectPayment[]}> = ({ freelancer, projects, teamProjectPayments }) => {
     const stats = useMemo(() => {
-        const unpaidFee = teamProjectPayments.filter(p => p.teamMemberId === freelancer.id && p.status === 'Unpaid').reduce((sum, p) => sum + p.fee, 0);
-        const paidFee = teamProjectPayments.filter(p => p.teamMemberId === freelancer.id && p.status === 'Paid').reduce((sum, p) => sum + p.fee, 0);
+        const unpaidFee = teamProjectPayments.filter(p => p.status === 'Unpaid').reduce((sum, p) => sum + p.fee, 0);
+        const paidFee = teamProjectPayments.filter(p => p.status === 'Paid').reduce((sum, p) => sum + p.fee, 0);
         const pendingRevisions = projects.flatMap(p => p.revisions || []).filter(r => r.freelancerId === freelancer.id && r.status === RevisionStatus.PENDING).length;
         const completedProjects = projects.filter(p => p.status === 'Selesai' && p.team.some(t => t.memberId === freelancer.id)).length;
 

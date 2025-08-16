@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { ClientFeedback, SatisfactionLevel } from '../types';
 import { StarIcon } from '../constants';
+import { submitFeedbackForm } from '../lib/api';
 
 interface PublicFeedbackFormProps {
     setClientFeedback: React.Dispatch<React.SetStateAction<ClientFeedback[]>>;
@@ -41,20 +42,23 @@ const PublicFeedbackForm: React.FC<PublicFeedbackFormProps> = ({ setClientFeedba
         }
         setIsSubmitting(true);
 
-        const newFeedback: ClientFeedback = {
-            id: `FB-PUB-${Date.now()}`,
+        const feedbackData = {
             clientName: formState.clientName,
             rating: formState.rating,
-            satisfaction: getSatisfactionFromRating(formState.rating),
             feedback: formState.feedback,
-            date: new Date().toISOString(),
         };
 
-        setTimeout(() => {
-            setClientFeedback(prev => [newFeedback, ...prev].sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
-            setIsSubmitting(false);
-            setIsSubmitted(true);
-        }, 1000);
+        submitFeedbackForm(feedbackData)
+            .then(() => {
+                setIsSubmitted(true);
+            })
+            .catch((error) => {
+                console.error('Error submitting feedback:', error);
+                alert('Gagal mengirim masukan. Silakan coba lagi.');
+            })
+            .finally(() => {
+                setIsSubmitting(false);
+            });
     };
 
     if (isSubmitted) {

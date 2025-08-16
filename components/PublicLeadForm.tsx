@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { Lead, LeadStatus, ContactChannel, Profile } from '../types';
+import { submitLeadForm } from '../lib/api';
 
 interface PublicLeadFormProps {
     setLeads: React.Dispatch<React.SetStateAction<Lead[]>>;
@@ -29,25 +30,25 @@ const PublicLeadForm: React.FC<PublicLeadFormProps> = ({ setLeads, userProfile }
         e.preventDefault();
         setIsSubmitting(true);
 
-        const notes = `Jenis Acara: ${formState.eventType}\nTanggal Acara: ${new Date(formState.eventDate).toLocaleDateString('id-ID')}\nLokasi Acara: ${formState.eventLocation}`;
-
-        const newLead: Lead = {
-            id: `LEAD-FORM-${Date.now()}`,
+        const leadData = {
             name: formState.name,
             whatsapp: formState.whatsapp,
-            contactChannel: ContactChannel.WEBSITE, // Since it's from a web form
-            location: formState.eventLocation,
-            status: LeadStatus.DISCUSSION, // Automatically placed in "Sedang Diskusi"
-            date: new Date().toISOString().split('T')[0],
-            notes: notes
+            eventType: formState.eventType,
+            eventDate: formState.eventDate,
+            eventLocation: formState.eventLocation,
         };
         
-        // Simulate API call
-        setTimeout(() => {
-            setLeads(prev => [newLead, ...prev]);
-            setIsSubmitting(false);
-            setIsSubmitted(true);
-        }, 1000);
+        submitLeadForm(leadData)
+            .then(() => {
+                setIsSubmitted(true);
+            })
+            .catch((error) => {
+                console.error('Error submitting lead:', error);
+                alert('Gagal mengirim formulir. Silakan coba lagi.');
+            })
+            .finally(() => {
+                setIsSubmitting(false);
+            });
     };
 
     if (isSubmitted) {

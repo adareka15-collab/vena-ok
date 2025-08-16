@@ -3,6 +3,7 @@ import { Client, Project, ClientFeedback, SatisfactionLevel, Contract, Transacti
 import { FolderKanbanIcon, ClockIcon, StarIcon, FileTextIcon, HomeIcon, CreditCardIcon, CheckCircleIcon, SendIcon, DownloadIcon, GalleryHorizontalIcon, MessageSquareIcon, PrinterIcon } from '../constants';
 import Modal from './Modal';
 import SignaturePad from './SignaturePad';
+import { getClientPortalData, clientPortalAction } from '../lib/api';
 
 const formatDate = (dateString: string) => new Date(dateString).toLocaleDateString('id-ID', { year: 'numeric', month: 'long', day: 'numeric' });
 const formatCurrency = (amount: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(amount);
@@ -39,19 +40,58 @@ const ClientPortal: React.FC<ClientPortalProps> = ({ accessId, clients, projects
         };
     }, []);
 
+    const [portalData, setPortalData] = useState<{
+        client: Client | null;
+        projects: Project[];
+        contracts: Contract[];
+    }>({ client: null, projects: [], contracts: [] });
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
     const [activeTab, setActiveTab] = useState('beranda');
-    const client = useMemo(() => clients.find(c => c.portalAccessId === accessId), [clients, accessId]);
     const clientProjects = useMemo(() => projects.filter(p => p.clientId === client?.id).sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime()), [projects, client]);
     const clientContracts = useMemo(() => contracts.filter(c => c.clientId === client?.id), [contracts, client]);
     const [viewingDocument, setViewingDocument] = useState<{ type: 'invoice' | 'receipt' | 'contract', project: Project, data: any } | null>(null);
+    // Load portal data from API
+    useEffect(() => {
+        const loadPortalData = async () => {
+            try {
+                setLoading(true);
+                const result = await getClientPortalData(accessId);
+                setPortalData(result.data);
+            } catch (err) {
+                console.error('Error loading portal data:', err);
+                setError('Gagal memuat data portal');
+                // Fallback to props data
+                const client = clients.find(c => c.portalAccessId === accessId);
+                const clientProjects = projects.filter(p => p.clientId === client?.id);
+                const clientContracts = contracts.filter(c => c.clientId === client?.id);
+                setPortalData({ client: client || null, projects: clientProjects, contracts: clientContracts });
+            } finally {
+                setLoading(false);
+            }
+        };
+        loadPortalData();
+    }, [accessId, clients, projects, contracts]);
 
+    const client = portalData.client;
+    const clientProjects = portalData.projects;
 
-    if (!client) {
+    if (loading) {
+        return (
+            <div className="flex items-center justify-center min-h-screen bg-brand-bg p-4">
+                <div className="w-full max-w-lg p-8 text-center bg-brand-surface rounded-2xl shadow-lg">
+                    <p className="text-brand-text-primary">Memuat data portal...</p>
+                </div>
+            </div>
+        );
+    }
+
+    if (error || !client) {
         return (
             <div className="flex items-center justify-center min-h-screen p-4 portal-bg">
                 <div className="w-full max-w-lg p-8 text-center bg-portal-surface rounded-2xl shadow-lg">
                     <h1 className="text-2xl font-bold text-brand-danger">Portal Tidak Ditemukan</h1>
-                    <p className="mt-4 text-portal-text-primary">Tautan yang Anda gunakan tidak valid atau sudah tidak berlaku.</p>
+                    <p className="mt-4 text-brand-text-primary">{error || 'Tautan yang Anda gunakan tidak valid. Silakan hubungi admin.'}</p>
                 </div>
             </div>
         );
@@ -208,18 +248,39 @@ const DashboardTab: React.FC<{ client: Client; projects: Project[], profile: Pro
                     </div>
                     <p className="text-center text-sm text-portal-text-secondary mt-2">Status saat ini: <span className="font-semibold text-portal-text-primary">{activeProject.status}</span></p>
                 </div>
-            )}
+        try {
+            await clientPortalAction(accessId, 'confirm_stage', { projectId, stage });
+            onClientConfirmation(projectId, stage);
+            showNotification('Konfirmasi berhasil diterima!');
+        } catch (error) {
+            console.error('Error confirming stage:', error);
+            showNotification('Gagal mengirim konfirmasi. Silakan coba lagi.');
+        }
         </div>
     );
 };
-
+        try {
+            await clientPortalAction(accessId, 'confirm_sub_status', { projectId, subStatusName, note });
+            onClientSubStatusConfirmation(projectId, subStatusName, note);
+            showNotification('Konfirmasi berhasil diterima!');
+        } catch (error) {
+            console.error('Error confirming sub status:', error);
+            showNotification('Gagal mengirim konfirmasi. Silakan coba lagi.');
+        }
 const ProjectsTab: React.FC<{projects: Project[], profile: Profile, onConfirm: (projectId: string, subStatusName: string, note: string) => void}> = ({ projects, profile, onConfirm }) => {
     const [selectedProjectId, setSelectedProjectId] = useState<string | null>(projects[0]?.id || null);
     const selectedProject = useMemo(() => projects.find(p => p.id === selectedProjectId), [projects, selectedProjectId]);
     
-    const handleConfirm = (subStatusName: string) => {
-        if (selectedProject) {
-            onConfirm(selectedProject.id, subStatusName, '');
+            try {
+                await clientPortalAction(accessId, 'sign_contract', { contractId: contractToSign.id, signatureDataUrl });
+                onSignContract(contractToSign.id, signatureDataUrl, 'client');
+                setIsSignatureModalOpen(false);
+                setContractToSign(null);
+                showNotification('Kontrak berhasil ditandatangani!');
+            } catch (error) {
+                console.error('Error signing contract:', error);
+                showNotification('Gagal menandatangani kontrak. Silakan coba lagi.');
+            }
         }
     };
     

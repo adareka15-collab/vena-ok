@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Lead, LeadStatus, ContactChannel } from '../types';
+import { submitSuggestionForm } from '../lib/api';
 
 interface SuggestionFormProps {
     setLeads: React.Dispatch<React.SetStateAction<Lead[]>>;
@@ -18,22 +19,23 @@ const SuggestionForm: React.FC<SuggestionFormProps> = ({ setLeads }) => {
         e.preventDefault();
         setIsSubmitting(true);
 
-        const newLead: Lead = {
-            id: `LEAD-SUG-${Date.now()}`,
+        const suggestionData = {
             name: name,
-            contactChannel: ContactChannel.SUGGESTION_FORM,
-            location: 'Form Online',
-            status: LeadStatus.DISCUSSION,
-            date: new Date().toISOString().split('T')[0],
-            notes: `Kontak: ${contact}\n\nPesan:\n${message}`
+            contact: contact,
+            message: message,
         };
 
-        // Simulate API call to save the lead
-        setTimeout(() => {
-            setLeads(prev => [newLead, ...prev]);
-            setIsSubmitting(false);
-            setIsSubmitted(true);
-        }, 1000);
+        submitSuggestionForm(suggestionData)
+            .then(() => {
+                setIsSubmitted(true);
+            })
+            .catch((error) => {
+                console.error('Error submitting suggestion:', error);
+                alert('Gagal mengirim saran. Silakan coba lagi.');
+            })
+            .finally(() => {
+                setIsSubmitting(false);
+            });
     };
     
     const Logo = () => (

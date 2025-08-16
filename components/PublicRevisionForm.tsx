@@ -1,6 +1,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { Project, TeamMember, Revision, RevisionStatus } from '../types';
+import { getRevisionData, updateRevision } from '../lib/api';
 
 interface PublicRevisionFormProps {
     projects: Project[];
@@ -13,6 +14,11 @@ const PublicRevisionForm: React.FC<PublicRevisionFormProps> = ({ projects, teamM
     const [error, setError] = useState<string>('');
     const [isLoading, setIsLoading] = useState(true);
     const [isSubmitted, setIsSubmitted] = useState(false);
+    const [revisionData, setRevisionData] = useState<{
+        project: Project | null;
+        freelancer: TeamMember | null;
+        revision: Revision | null;
+    }>({ project: null, freelancer: null, revision: null });
 
     const [formData, setFormData] = useState({
         freelancerNotes: '',
@@ -32,22 +38,33 @@ const PublicRevisionForm: React.FC<PublicRevisionFormProps> = ({ projects, teamM
                 throw new Error("Parameter URL tidak lengkap.");
             }
             setParams({ projectId, freelancerId, revisionId });
+            
+            // Load revision data from API
+            getRevisionData(projectId, freelancerId, revisionId)
+                .then(result => {
+                    setRevisionData(result.data);
+                })
+                .catch(err => {
+                    console.error('Error loading revision data:', err);
+                    setError('Gagal memuat data revisi');
+                    // Fallback to props data
+                    const p = projects.find(proj => proj.id === projectId);
+                    const f = teamMembers.find(m => m.id === freelancerId);
+                    const r = p?.revisions?.find(rev => rev.id === revisionId && rev.freelancerId === freelancerId);
+                    setRevisionData({ project: p || null, freelancer: f || null, revision: r || null });
+                })
+                .finally(() => {
+                    setIsLoading(false);
+                });
         } catch (e) {
             setError("Tautan revisi tidak valid atau rusak.");
-        } finally {
             setIsLoading(false);
+        } finally {
+            // setIsLoading(false); // Moved to API call completion
         }
     }, []);
 
-    const { project, freelancer, revision } = useMemo(() => {
-        if (!params) return { project: null, freelancer: null, revision: null };
-
-        const p = projects.find(proj => proj.id === params.projectId);
-        const f = teamMembers.find(m => m.id === params.freelancerId);
-        const r = p?.revisions?.find(rev => rev.id === params.revisionId && rev.freelancerId === params.freelancerId);
-
-        return { project: p, freelancer: f, revision: r };
-    }, [params, projects, teamMembers]);
+    const { project, freelancer, revision } = revisionData;
     
     useEffect(() => {
         if (revision) {
@@ -88,12 +105,24 @@ const PublicRevisionForm: React.FC<PublicRevisionFormProps> = ({ projects, teamM
     
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        onUpdateRevision(project.id, revision.id, {
+        
+        const updateData = {
+            projectId: project.id,
+            revisionId: revision.id,
             freelancerNotes: formData.freelancerNotes,
             driveLink: formData.driveLink,
             status: formData.status,
-        });
-        setIsSubmitted(true);
+        };
+
+        updateRevision(updateData)
+            .then(() => {
+                onUpdateRevision(project.id, revision.id, updateData);
+                setIsSubmitted(true);
+            })
+            .catch(error => {
+                console.error('Error updating revision:', error);
+                alert('Gagal memperbarui revisi. Silakan coba lagi.');
+            });
     };
 
     return (

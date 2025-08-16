@@ -27,6 +27,7 @@ import FreelancerPortal from './components/FreelancerPortal';
 import SocialPlanner from './components/SocialPlanner';
 import PromoCodes from './components/PromoCodes';
 import SOPManagement from './components/SOP';
+import { useSupabaseData } from './hooks/useSupabase';
 
 const AccessDenied: React.FC<{onBackToDashboard: () => void}> = ({ onBackToDashboard }) => (
     <div className="flex flex-col items-center justify-center h-full text-center p-4">
@@ -108,6 +109,32 @@ const App: React.FC = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [route, setRoute] = useState(window.location.hash);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  
+  // Use Supabase data hook
+  const {
+    loading: dataLoading,
+    error: dataError,
+    refetch: refetchData,
+    clients, setClients,
+    projects, setProjects,
+    teamMembers, setTeamMembers,
+    transactions, setTransactions,
+    packages, setPackages,
+    addOns, setAddOns,
+    leads, setLeads,
+    clientFeedback, setClientFeedback,
+    contracts, setContracts,
+    socialMediaPosts, setSocialMediaPosts,
+    promoCodes, setPromoCodes,
+    assets, setAssets,
+    sops, setSops,
+    teamProjectPayments, setTeamProjectPayments,
+    teamPaymentRecords, setTeamPaymentRecords,
+    rewardLedgerEntries, setRewardLedgerEntries,
+    pockets, setPockets,
+    cards, setCards,
+    users, setUsers,
+  } = useSupabaseData();
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -117,28 +144,9 @@ const App: React.FC = () => {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  // Lifted State for global management and integration
-  const [users, setUsers] = useState<User[]>(() => JSON.parse(JSON.stringify(MOCK_USERS)));
-  const [clients, setClients] = useState<Client[]>(() => JSON.parse(JSON.stringify(MOCK_CLIENTS)));
-  const [projects, setProjects] = useState<Project[]>(() => JSON.parse(JSON.stringify(MOCK_PROJECTS)));
-  const [teamMembers, setTeamMembers] = useState<TeamMember[]>(() => JSON.parse(JSON.stringify(MOCK_TEAM_MEMBERS)));
-  const [transactions, setTransactions] = useState<Transaction[]>(() => JSON.parse(JSON.stringify(MOCK_TRANSACTIONS)));
-  const [packages, setPackages] = useState<Package[]>(() => JSON.parse(JSON.stringify(MOCK_PACKAGES)));
-  const [addOns, setAddOns] = useState<AddOn[]>(() => JSON.parse(JSON.stringify(MOCK_ADDONS)));
-  const [teamProjectPayments, setTeamProjectPayments] = useState<TeamProjectPayment[]>(() => JSON.parse(JSON.stringify(MOCK_TEAM_PROJECT_PAYMENTS)));
-  const [teamPaymentRecords, setTeamPaymentRecords] = useState<TeamPaymentRecord[]>(() => JSON.parse(JSON.stringify(MOCK_TEAM_PAYMENT_RECORDS)));
-  const [pockets, setPockets] = useState<FinancialPocket[]>(() => JSON.parse(JSON.stringify(MOCK_FINANCIAL_POCKETS)));
+  // Keep mock data for profile and notifications (not in database yet)
   const [profile, setProfile] = useState<Profile>(() => JSON.parse(JSON.stringify(MOCK_USER_PROFILE)));
-  const [leads, setLeads] = useState<Lead[]>(() => JSON.parse(JSON.stringify(MOCK_LEADS)));
-  const [rewardLedgerEntries, setRewardLedgerEntries] = useState<RewardLedgerEntry[]>(() => JSON.parse(JSON.stringify(MOCK_REWARD_LEDGER_ENTRIES)));
-  const [cards, setCards] = useState<Card[]>(() => JSON.parse(JSON.stringify(MOCK_CARDS)));
-  const [assets, setAssets] = useState<Asset[]>(() => JSON.parse(JSON.stringify(MOCK_ASSETS)));
-  const [contracts, setContracts] = useState<Contract[]>(() => JSON.parse(JSON.stringify(MOCK_CONTRACTS)));
-  const [clientFeedback, setClientFeedback] = useState<ClientFeedback[]>(() => JSON.parse(JSON.stringify(MOCK_CLIENT_FEEDBACK)));
   const [notifications, setNotifications] = useState<Notification[]>(() => JSON.parse(JSON.stringify(MOCK_NOTIFICATIONS)));
-  const [socialMediaPosts, setSocialMediaPosts] = useState<SocialMediaPost[]>(() => JSON.parse(JSON.stringify(MOCK_SOCIAL_MEDIA_POSTS)));
-  const [promoCodes, setPromoCodes] = useState<PromoCode[]>(() => JSON.parse(JSON.stringify(MOCK_PROMO_CODES)));
-  const [sops, setSops] = useState<SOP[]>(() => JSON.parse(JSON.stringify(MOCK_SOPS)));
 
   const showNotification = (message: string, duration: number = 3000) => {
     setNotification(message);
@@ -521,6 +529,30 @@ const App: React.FC = () => {
     return <Login onLoginSuccess={handleLoginSuccess} users={users} />;
   }
 
+  // Show loading state while data is being fetched
+  if (dataLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-brand-bg">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-accent mx-auto mb-4"></div>
+          <p className="text-brand-text-primary">Memuat data...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Show error state if data loading failed
+  if (dataError) {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-brand-bg p-4">
+        <div className="text-center bg-brand-surface p-8 rounded-2xl shadow-lg">
+          <h2 className="text-xl font-bold text-brand-danger mb-4">Error Memuat Data</h2>
+          <p className="text-brand-text-primary mb-4">{dataError}</p>
+          <button onClick={refetchData} className="button-primary">Coba Lagi</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex h-screen bg-brand-bg text-brand-text-primary">
       <Sidebar 
