@@ -423,7 +423,7 @@ const ProjectDetailModal: React.FC<{project: Project, freelancer: TeamMember, on
                 {assignmentDetails && <p><strong>Peran Anda:</strong> {assignmentDetails.role} {assignmentDetails.subJob && <span className="text-brand-text-secondary">({assignmentDetails.subJob})</span>}</p>}
                 <p><strong>Klien:</strong> {project.clientName}</p>
                 <p><strong>Lokasi:</strong> {project.location}</p>
-                <p><strong>Waktu:</strong> {project.startTime || 'N/A'} - {project.endTime || 'N/A'}</p>
+                <p><strong>Waktu:</strong> {project.startTime || 'N/A'} - {project.endTime || \'N/A'}</p>
                 <p><strong>Brief/Moodboard:</strong> {project.driveLink ? <a href={project.driveLink} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">Buka Tautan</a> : 'N/A'}</p>
                 {project.notes && <p className="whitespace-pre-wrap mt-2 pt-2 border-t border-brand-border"><strong>Catatan:</strong> {project.notes}</p>}
             </div></div>
